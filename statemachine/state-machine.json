@@ -1,0 +1,86 @@
+{
+  "Comment": "Evaluate a Config non-compliance event and remove public SSH from the security group",
+  "TimeoutSeconds": 600,
+  "StartAt": "Evaluate",
+  "States": {
+    "Evaluate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::lambda:invoke",
+      "Parameters": {
+        "FunctionName": "arn:aws:lambda:__REGION__:__ACCT__:function:CapstoneEvaluator",
+        "Payload.$": "$"
+      },
+      "OutputPath": "$.Payload",
+      "Retry": [{
+        "ErrorEquals": ["Lambda.ServiceException", "Lambda.TooManyRequestsException", "Lambda.SdkClientException"],
+        "IntervalSeconds": 2, "MaxAttempts": 3, "BackoffRate": 2
+      }],
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" }],
+      "Next": "NeedsRemediation"
+    },
+    "NeedsRemediation": {
+      "Type": "Choice",
+      "Choices": [{ "Variable": "$.action", "StringEquals": "REMEDIATE", "Next": "Remediate" }],
+      "Default": "NoActionNeeded"
+    },
+    "NoActionNeeded": { "Type": "Succeed" },
+    "Remediate": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:ssm:startAutomationExecution",
+      "Parameters": {
+        "DocumentName": "AWS-DisablePublicAccessForSecurityGroup",
+        "Parameters": {
+          "GroupId.$": "States.Array($.groupId)",
+          "AutomationAssumeRole": ["arn:aws:iam::__ACCT__:role/capstone-ssm-automation-role"]
+        }
+      },
+      "ResultSelector": { "executionId.$": "$.AutomationExecutionId" },
+      "ResultPath": "$.automation",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" }],
+      "Next": "WaitForRemediation"
+    },
+    "WaitForRemediation": { "Type": "Wait", "Seconds": 15, "Next": "CheckRemediation" },
+    "CheckRemediation": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::aws-sdk:ssm:getAutomationExecution",
+      "Parameters": { "AutomationExecutionId.$": "$.automation.executionId" },
+      "ResultSelector": { "status.$": "$.AutomationExecution.AutomationExecutionStatus" },
+      "ResultPath": "$.automation.result",
+      "Catch": [{ "ErrorEquals": ["States.ALL"], "ResultPath": "$.error", "Next": "NotifyFailure" }],
+      "Next": "RemediationFinished"
+    },
+    "RemediationFinished": {
+      "Type": "Choice",
+      "Choices": [
+        { "Variable": "$.automation.result.status", "StringEquals": "Success", "Next": "NotifySuccess" },
+        { "Or": [
+          { "Variable": "$.automation.result.status", "StringEquals": "Failed" },
+          { "Variable": "$.automation.result.status", "StringEquals": "Cancelled" },
+          { "Variable": "$.automation.result.status", "StringEquals": "TimedOut" }
+        ], "Next": "NotifyFailure" }
+      ],
+      "Default": "WaitForRemediation"
+    },
+    "NotifySuccess": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:__REGION__:__ACCT__:capstone-alerts",
+        "Subject": "[capstone] Security group remediated",
+        "Message.$": "States.Format('Removed public SSH access from {} (SSM automation {}).', $.groupId, $.automation.executionId)"
+      },
+      "End": true
+    },
+    "NotifyFailure": {
+      "Type": "Task",
+      "Resource": "arn:aws:states:::sns:publish",
+      "Parameters": {
+        "TopicArn": "arn:aws:sns:__REGION__:__ACCT__:capstone-alerts",
+        "Subject": "[capstone] Remediation FAILED",
+        "Message.$": "States.JsonToString($)"
+      },
+      "Next": "RemediationFailed"
+    },
+    "RemediationFailed": { "Type": "Fail", "Error": "RemediationFailed", "Cause": "See the NotifyFailure input for details" }
+  }
+}
