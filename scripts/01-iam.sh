@@ -22,7 +22,7 @@ role capstone-stepfunctions-role states.amazonaws.com
 cat > build/sfn-policy.json <<EOF
 {"Version":"2012-10-17","Statement":[
  {"Sid":"InvokeEvaluator","Effect":"Allow","Action":"lambda:InvokeFunction","Resource":["arn:aws:lambda:$R:$ACCT:function:CapstoneEvaluator","arn:aws:lambda:$R:$ACCT:function:CapstoneEvaluator:*"]},
- {"Sid":"StartRemediation","Effect":"Allow","Action":"ssm:StartAutomationExecution","Resource":"arn:aws:ssm:$R:*:automation-definition/AWS-DisablePublicAccessForSecurityGroup:*"},
+ {"Sid":"StartRemediation","Effect":"Allow","Action":"ssm:StartAutomationExecution","Resource":["arn:aws:ssm:$R::document/AWS-DisablePublicAccessForSecurityGroup","arn:aws:ssm:$R:*:automation-definition/AWS-DisablePublicAccessForSecurityGroup:*","arn:aws:ssm:$R:$ACCT:automation-execution/*"]},
  {"Sid":"ReadRemediation","Effect":"Allow","Action":"ssm:GetAutomationExecution","Resource":"arn:aws:ssm:$R:$ACCT:automation-execution/*"},
  {"Sid":"PassAutomationRole","Effect":"Allow","Action":"iam:PassRole","Resource":"$SSM_ROLE_ARN","Condition":{"StringEquals":{"iam:PassedToService":"ssm.amazonaws.com"}}},
  {"Sid":"Notify","Effect":"Allow","Action":"sns:Publish","Resource":"$TOPIC_ARN"},
